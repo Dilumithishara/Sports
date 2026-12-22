@@ -1,0 +1,141 @@
+// CampusGear Database Schema (MongoDB via Prisma)
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mongodb"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id                String             @id @default(auto()) @map("_id") @db.ObjectId
+  name              String
+  email             String             @unique
+  passwordHash      String
+  // Roles: PLAYER | CAPTAIN | COACH | ADMIN
+  role              String             @default("PLAYER")
+  studentId         String?
+  sport             String?
+  phone             String?
+  avatarColor       String?
+  borrowRestricted  Boolean            @default(false)
+  restrictionReason String?
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+
+  borrows           BorrowRecord[]     @relation("BorrowerRelation")
+  approvedBorrows   BorrowRecord[]     @relation("ApproverRelation")
+  processedReturns  BorrowRecord[]     @relation("ReturnProcessorRelation")
+  createdSessions   PracticeSession[]  @relation("SessionCreatorRelation")
+  attendanceRecords AttendanceRecord[] @relation("PlayerAttendanceRelation")
+  confirmedRecords  AttendanceRecord[] @relation("AttendanceConfirmerRelation")
+  notifications     Notification[]
+}
+
+model Equipment {
+  id                String         @id @default(auto()) @map("_id") @db.ObjectId
+  name              String
+  code              String         @unique
+  sport             String
+  category          String
+  quantityTotal     Int            @default(1)
+  quantityAvailable Int            @default(1)
+  // Condition: GOOD | MINOR_WEAR | DAMAGED | MISSING_UNUSABLE
+  condition         String         @default("GOOD")
+  // Status: AVAILABLE | BORROWED | UNDER_REPAIR | UNAVAILABLE
+  status            String         @default("AVAILABLE")
+  location          String
+  imageUrl          String         @default("/images/gear/general.jpg")
+  notes             String?
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+
+  borrowRecords     BorrowRecord[]
+}
+
+model BorrowRecord {
+  id              String           @id @default(auto()) @map("_id") @db.ObjectId
+  equipmentId     String           @db.ObjectId
+  borrowerId      String           @db.ObjectId
+  sessionId       String?          @db.ObjectId
+  quantity        Int              @default(1)
+  purpose         String?
+  borrowTime      DateTime         @default(now())
+  dueTime         DateTime
+  returnTime      DateTime?
+  // Status: BORROWED | OVERDUE | RETURNED
+  status          String           @default("BORROWED")
+  // Return condition: GOOD | MINOR_WEAR | DAMAGED | MISSING_UNUSABLE
+  returnCondition String?
+  conditionNotes  String?
+  photoUrl        String?
+  reminderSent    Boolean          @default(false)
+  approvedById    String?          @db.ObjectId
+  returnedById    String?          @db.ObjectId
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  equipment       Equipment        @relation(fields: [equipmentId], references: [id], onDelete: Cascade)
+  borrower        User             @relation("BorrowerRelation", fields: [borrowerId], references: [id], onDelete: Cascade)
+  session         PracticeSession? @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+  approvedBy      User?            @relation("ApproverRelation", fields: [approvedById], references: [id], onDelete: SetNull)
+  returnedBy      User?            @relation("ReturnProcessorRelation", fields: [returnedById], references: [id], onDelete: SetNull)
+}
+
+model PracticeSession {
+  id                  String             @id @default(auto()) @map("_id") @db.ObjectId
+  title               String
+  sport               String
+  date                String
+  startTime           String
+  endTime             String
+  venue               String
+  notes               String?
+  // Status: SCHEDULED | IN_PROGRESS | COMPLETED | CANCELLED
+  status              String             @default("SCHEDULED")
+  attendanceFinalized Boolean            @default(false)
+  createdById         String             @db.ObjectId
+  createdAt           DateTime           @default(now())
+  updatedAt           DateTime           @updatedAt
+
+  createdBy           User               @relation("SessionCreatorRelation", fields: [createdById], references: [id], onDelete: Cascade)
+  attendance          AttendanceRecord[]
+  borrowRecords       BorrowRecord[]
+}
+
+model AttendanceRecord {
+  id            String          @id @default(auto()) @map("_id") @db.ObjectId
+  sessionId     String          @db.ObjectId
+  playerId      String          @db.ObjectId
+  // Status: PENDING | PRESENT | ABSENT | LATE | EXCUSED
+  status        String          @default("PENDING")
+  selfCheckedIn Boolean         @default(false)
+  selfCheckInAt DateTime?
+  confirmed     Boolean         @default(false)
+  confirmedById String?         @db.ObjectId
+  note          String?
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+
+  session       PracticeSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  player        User            @relation("PlayerAttendanceRelation", fields: [playerId], references: [id], onDelete: Cascade)
+  confirmedBy   User?           @relation("AttendanceConfirmerRelation", fields: [confirmedById], references: [id], onDelete: SetNull)
+
+  @@unique([sessionId, playerId])
+}
+
+model Notification {
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  userId    String   @db.ObjectId
+  // Type: SESSION_SCHEDULED | OVERDUE_REMINDER | DAMAGE_ALERT | RESTRICTION_NOTICE | GENERAL
+  type      String   @default("GENERAL")
+  title     String
+  message   String
+  link      String?
+  isRead    Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
